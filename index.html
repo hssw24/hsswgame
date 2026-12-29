@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <!-- Sorgt dafür, dass die App auf dem Smartphone-Bildschirm richtig skaliert -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zahlenraten – Binärsuche</title>
+  <style>
+    /* Einfaches, modernes Design für Smartphone & Tablet */
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: #f0f4f8;
+      color: #1e293b;
+      margin: 0;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .app-box {
+      background: white;
+      max-width: 420px;
+      width: 100%;
+      padding: 20px;
+      border-radius: 16px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+    }
+    h1 { font-size: 1.4rem; margin-top: 0; text-align: center; }
+    .auswahl { display: flex; gap: 8px; margin-bottom: 12px; }
+    select, input, button {
+      font-size: 1rem;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+    }
+    select { flex: 1; background: #f8fafc; }
+    .info-box {
+      background: #e0f2fe;
+      color: #0369a1;
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 0.95rem;
+    }
+    .eingabe-zeile { display: flex; gap: 8px; }
+    input { flex: 1; }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:active { background: #1d4ed8; }
+    .sekundaer-btn { background: #64748b; width: 100%; margin-top: 10px; }
+    .feedback {
+      margin: 16px 0;
+      padding: 12px;
+      border-radius: 8px;
+      text-align: center;
+      font-weight: bold;
+      min-height: 24px;
+      background: #f1f5f9;
+    }
+    .highscore-box {
+      margin-top: 20px;
+      border-top: 1px solid #e2e8f0;
+      padding-top: 12px;
+      font-size: 0.9rem;
+    }
+    .highscore-box ul { padding-left: 20px; margin: 6px 0; }
+  </style>
+</head>
+<body>
+
+<div class="app-box">
+  <h1>🎯 Zahlenraten</h1>
+
+  <!-- 1. Auswahl für Modus und Schwierigkeit -->
+  <div class="auswahl">
+    <select id="modus" onchange="neuesSpiel()">
+      <option value="kinder">Kindermodus</option>
+      <option value="erwachsene" selected>Erwachsenenmodus</option>
+    </select>
+
+    <select id="stufe" onchange="neuesSpiel()">
+      <option value="anfaenger">Anfänger</option>
+      <option value="fortgeschritten" selected>Fortgeschrittene</option>
+      <option value="profi">Profis</option>
+    </select>
+  </div>
+
+  <!-- 2. Anzeige des Zahlenbereichs und der optimalen Schrittzahl -->
+  <div class="info-box" id="infoText"></div>
+
+  <!-- 3. Eingabefeld und Prüfen-Button -->
+  <div class="eingabe-zeile">
+    <input type="number" id="tippEingabe" placeholder="Zahl eingeben...">
+    <button type="button" onclick="tippPruefen()">Prüfen</button>
+  </div>
+
+  <!-- 4. Rückmeldung (Zu groß / Zu klein / Richtig) -->
+  <div class="feedback" id="feedbackText">Viel Erfolg beim Raten!</div>
+
+  <!-- Button für eine neue Runde -->
+  <button type="button" class="sekundaer-btn" onclick="neuesSpiel()">Neue Zahl würfeln</button>
+
+  <!-- 5. Dauerhafter Highscore-Bereich -->
+  <div class="highscore-box">
+    <strong>🏆 Deine Bestleistungen (wenigste Versuche):</strong>
+    <ul id="highscoreListe"></ul>
+  </div>
+</div>
+
+<script>
+  // --- SPIELKONFIGURATION ---
+  // Hier legen wir für jeden Modus und jede Stufe Start- und Endwert fest
+  const EINSTELLUNGEN = {
+    kinder: {
+      anfaenger:       { name: "Kinder – Anfänger",        min: 1,    max: 20 },
+      fortgeschritten: { name: "Kinder – Fortgeschrittene", min: 1,    max: 50 },
+      profi:           { name: "Kinder – Profis",           min: 1,    max: 100 }
+    },
+    erwachsene: {
+      anfaenger:       { name: "Erwachsene – Anfänger",        min: 1,    max: 100 },
+      fortgeschritten: { name: "Erwachsene – Fortgeschrittene", min: 1000, max: 9999 },
+      profi:           { name: "Erwachsene – Profis",           min: 1,    max: 100000 }
+    }
+  };
+
+  // --- SPIELVARIABLEN ---
+  let zielZahl = 0;      // Die geheime Zufallszahl
+  let versuche = 0;      // Zählt die bisherigen Tipps in dieser Runde
+  let spielBeendet = false;
+
+  // --- FUNKTION 1: Optimale Schrittzahl (Binärsuche) berechnen ---
+  function berechneMaxSchritte(min, max) {
+    const anzahlZahlen = max - min + 1;
+    // Math.log2 berechnet den Zweierlogarithmus, Math.ceil rundet auf
+    return Math.ceil(Math.log2(anzahlZahlen));
+  }
+
+  // --- FUNKTION 2: Neues Spiel starten ---
+  function neuesSpiel() {
+    const modus = document.getElementById("modus").value;
+    const stufe = document.getElementById("stufe").value;
+    const config = EINSTELLUNGEN[modus][stufe];
+
+    // Zufallszahl zwischen min und max (beide inklusive) erzeugen
+    zielZahl = Math.floor(Math.random() * (config.max - config.min + 1)) + config.min;
+    versuche = 0;
+    spielBeendet = false;
+
+    const maxSchritte = berechneMaxSchritte(config.min, config.max);
+
+    // Texte auf dem Bildschirm aktualisieren
+    document.getElementById("infoText").innerHTML = 
+      `Gesucht: Zahl von <strong>${config.min}</strong> bis <strong>${config.max}</strong>.<br>` +
+      `Perfekte Strategie: maximal <strong>${maxSchritte} Schritte</strong>.`;
+    
+    document.getElementById("feedbackText").textContent = "Gib deinen ersten Tipp ein!";
+    document.getElementById("feedbackText").style.backgroundColor = "#f1f5f9";
+    document.getElementById("tippEingabe").value = "";
+    document.getElementById("tippEingabe").focus();
+  }
+
+  // --- FUNKTION 3: Tipp des Spielers prüfen ---
+  function tippPruefen() {
+    if (spielBeendet) return; // Nichts tun, wenn die Zahl schon erraten wurde
+
+    const eingabeFeld = document.getElementById("tippEingabe");
+    const tipp = parseInt(eingabeFeld.value, 10); // Text in eine Ganzzahl umwandeln
+    const feedback = document.getElementById("feedbackText");
+
+    // Prüfen, ob überhaupt eine gültige Zahl eingegeben wurde
+    if (isNaN(tipp)) {
+      feedback.textContent = "Bitte eine gültige Zahl eingeben!";
+      return;
+    }
+
+    versuche++; // Versuchszähler um 1 erhöhen
+
+    if (tipp < zielZahl) {
+      feedback.textContent = `Versuch ${versuche}: ${tipp} ist ZU KLEIN ⬆️`;
+      feedback.style.backgroundColor = "#fef3c7";
+    } else if (tipp > zielZahl) {
+      feedback.textContent = `Versuch ${versuche}: ${tipp} ist ZU GROSS ⬇️`;
+      feedback.style.backgroundColor = "#fee2e2";
+    } else {
+      // Volltreffer!
+      spielBeendet = true;
+      feedback.textContent = `🎉 RICHTIG! Die Zahl war ${zielZahl} (${versuche} Versuche).`;
+      feedback.style.backgroundColor = "#dcfce7";
+      highscoreSpeichern(versuche);
+    }
+
+    // Eingabefeld leeren für den nächsten Tipp
+    eingabeFeld.value = "";
+    eingabeFeld.focus();
+  }
+
+  // --- FUNKTION 4: Highscores im Browser (localStorage) speichern ---
+  function highscoreSpeichern(neueVersuche) {
+    const modus = document.getElementById("modus").value;
+    const stufe = document.getElementById("stufe").value;
+    const schluessel = `${modus}_${stufe}`; // z.B. "erwachsene_fortgeschritten"
+
+    // Vorhandene Highscores laden (oder leeres Objekt nehmen, falls noch keine da sind)
+    const daten = JSON.parse(localStorage.getItem("zahlenraten_highscores")) || {};
+
+    // Nur speichern, wenn es noch keinen Rekord gibt ODER der neue Wert besser (kleiner) ist
+    if (!daten[schluessel] || neueVersuche < daten[schluessel]) {
+      daten[schluessel] = neueVersuche;
+      localStorage.setItem("zahlenraten_highscores", JSON.stringify(daten));
+    }
+
+    highscoreAnzeigen();
+  }
+
+  // --- FUNKTION 5: Highscores auf dem Bildschirm darstellen ---
+  function highscoreAnzeigen() {
+    const daten = JSON.parse(localStorage.getItem("zahlenraten_highscores")) || {};
+    const liste = document.getElementById("highscoreListe");
+    liste.innerHTML = ""; // Liste erst leeren
+
+    // Alle Kombinationen durchgehen und anzeigen
+    for (const modus in EINSTELLUNGEN) {
+      for (const stufe in EINSTELLUNGEN[modus]) {
+        const schluessel = `${modus}_${stufe}`;
+        const eintrag = EINSTELLUNGEN[modus][stufe];
+        const rekord = daten[schluessel] ? `${daten[schluessel]} Versuche` : "noch offen";
+
+        const li = document.createElement("li");
+        li.textContent = `${eintrag.name}: ${rekord}`;
+        liste.appendChild(li);
+      }
+    }
+  }
+
+  // Ermöglicht das Absenden auch mit der Enter-Taste auf der Tastatur
+  document.getElementById("tippEingabe").addEventListener("keypress", function(event) {
+    if (event.key === "Enter") {
+      tippPruefen();
+    }
+  });
+
+  // --- START BEIM LADEN DER SEITE ---
+  highscoreAnzeigen();
+  neuesSpiel();
+</script>
+
+</body>
+</html>
+
